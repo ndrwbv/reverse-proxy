@@ -25,6 +25,7 @@ const writeSave = db.prepare(`
   RETURNING revision
 `);
 const deleteSave = db.prepare('DELETE FROM progress WHERE player = ?');
+const readConsent = db.prepare('SELECT version FROM consent WHERE player = ?');
 const noteConsent = db.prepare(`
   INSERT INTO consent(player, version, accepted_at) VALUES (?, ?, ?)
   ON CONFLICT(player) DO UPDATE SET version = excluded.version, accepted_at = excluded.accepted_at
@@ -33,6 +34,8 @@ const noteConsent = db.prepare(`
 const deleteConsent = db.prepare('DELETE FROM consent WHERE player = ?');
 
 const sessions = new Map();
+// Keep in sync with TERMS_VERSION in bird-delivery/vk-games/legal.mjs.
+const termsVersion = '2026-11-17';
 const sessionHours = 24;
 const maxSessions = 10000;
 const maxBody = 256 * 1024;
@@ -118,13 +121,15 @@ async function handle (req, res) {
   if (path === '/session' && req.method === 'POST') {
     const body = await readJSON(req);
     const player = verifyLaunch(body?.launch, configuration());
-    if (typeof body.consent?.version !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.consent.version) ||
-        !Number.isSafeInteger(body.consent.at)) throw new RequestError(400);
+    const consent = body.consent;
+    if (consent !== undefined && consent?.version !== termsVersion) throw new RequestError(400);
+    const accepted = readConsent.get(player)?.version === termsVersion;
+    if (!accepted && !consent) return reply(res, 200, { consentRequired: true });
     if (sessions.size >= maxSessions) expireSessions();
     if (sessions.size >= maxSessions) throw new RequestError(503);
     const token = randomBytes(32).toString('base64url');
     const row = readSave.get(player);
-    noteConsent.run(player, body.consent.version, Date.now());
+    if (!accepted) noteConsent.run(player, termsVersion, Date.now());
     sessions.set(token, { player, expiry: Date.now() + sessionHours * 3600000 });
     return reply(res, 200, {
       token, player, revision: row?.revision || 0, snapshot: row ? JSON.parse(row.snapshot) : {},
