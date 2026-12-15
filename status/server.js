@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
-const { renderBirdPizza } = require('./bird-pizza.js');
+const { renderBirdPizza, recordBirdPizzaInteraction } = require('./bird-pizza.js');
 
 const PREFIX = '/server-status/';
 const PASSWORD_FILE = process.env.STATUS_PASSWORD_FILE || '/run/secrets/server-status-password';
@@ -599,23 +599,29 @@ const server = http.createServer(async (req, res) => {
   const legacyLogs = url.pathname === '/server-status/logs/';
   const logsApi = url.pathname === '/server-status/api/logs';
   const birdPizza = url.pathname === PREFIX + 'bird-pizza/';
-  if (req.method !== 'GET' || (url.pathname !== PREFIX && !legacyLogs && !logsApi && !birdPizza)) {
+  const birdPizzaInteraction = req.method === 'POST' && url.pathname === PREFIX + 'bird-pizza/interaction';
+  const statusPage = req.method === 'GET' && (url.pathname === PREFIX || legacyLogs || logsApi || birdPizza);
+  if (!statusPage && !birdPizzaInteraction) {
     return res.writeHead(404).end('Not found');
   }
   try {
-    if (!authorized(req, birdPizza)) {
+    if (!authorized(req, birdPizza || birdPizzaInteraction)) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Server status", charset="UTF-8"');
       return res.writeHead(401).end('Требуется пароль');
     }
   } catch {
     return res.writeHead(503).end('Пароль страницы не настроен');
   }
+  if (birdPizzaInteraction) {
+    const recorded = recordBirdPizzaInteraction(req.headers['x-report-event']);
+    return res.writeHead(recorded ? 204 : 400).end();
+  }
   if (legacyLogs) {
     return res.writeHead(302, { Location: PREFIX + url.search + '#logs' }).end();
   }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   if (birdPizza) {
-    try { return res.end(renderBirdPizza()); }
+    try { return res.end(renderBirdPizza(url.searchParams)); }
     catch (error) {
       console.error('Bird Pizza analytics unavailable', error.code || error.name);
       return res.writeHead(503).end('Статистика VK временно недоступна');
