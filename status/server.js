@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const { renderBirdPizza } = require('./bird-pizza.js');
 
 const PREFIX = '/server-status/';
 const PASSWORD_FILE = process.env.STATUS_PASSWORD_FILE || '/run/secrets/server-status-password';
@@ -45,7 +46,7 @@ const LOG_PERIODS = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, all: 
 const LOG_LEVELS = new Set(['all', 'error', 'warn', 'info']);
 const SEVERBUS_REQUESTS = 'severbus-requests';
 
-function authorized(req) {
+function authorized(req, ownerOnly = false) {
   const header = req.headers.authorization || '';
   if (!header.startsWith('Basic ')) return false;
   let username, supplied;
@@ -64,7 +65,7 @@ function authorized(req) {
     const hash = (text) => crypto.createHash('sha256').update(text).digest();
     return crypto.timingSafeEqual(hash(supplied), hash(expected));
   }
-  if (username === 'stepan') {
+  if (!ownerOnly && username === 'stepan') {
     const account = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')).stepan;
     const salt = Buffer.from(account.salt, 'hex');
     const expected = Buffer.from(account.hash, 'hex');
@@ -597,11 +598,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://status.local');
   const legacyLogs = url.pathname === '/server-status/logs/';
   const logsApi = url.pathname === '/server-status/api/logs';
-  if (req.method !== 'GET' || (url.pathname !== PREFIX && !legacyLogs && !logsApi)) {
+  const birdPizza = url.pathname === PREFIX + 'bird-pizza/';
+  if (req.method !== 'GET' || (url.pathname !== PREFIX && !legacyLogs && !logsApi && !birdPizza)) {
     return res.writeHead(404).end('Not found');
   }
   try {
-    if (!authorized(req)) {
+    if (!authorized(req, birdPizza)) {
       res.setHeader('WWW-Authenticate', 'Basic realm="Server status", charset="UTF-8"');
       return res.writeHead(401).end('Требуется пароль');
     }
@@ -612,6 +614,13 @@ const server = http.createServer(async (req, res) => {
     return res.writeHead(302, { Location: PREFIX + url.search + '#logs' }).end();
   }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (birdPizza) {
+    try { return res.end(renderBirdPizza()); }
+    catch (error) {
+      console.error('Bird Pizza analytics unavailable', error.code || error.name);
+      return res.writeHead(503).end('Статистика VK временно недоступна');
+    }
+  }
   if (logsApi) {
     try {
       return res.end(renderLogResults(await logEntries(url.searchParams), null));

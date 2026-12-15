@@ -1,7 +1,7 @@
-FROM node:20-alpine
+FROM node:24-alpine
 
 WORKDIR /app
-COPY server.js ./server.js
+COPY server.js bird-pizza.js ./
 COPY users.json ./users.json
 
 USER root

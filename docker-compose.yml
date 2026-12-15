@@ -24,6 +24,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./status/password:/run/secrets/server-status-password:ro
+      - bird-pizza-progress:/bird-pizza:ro
     networks:
       - shared-proxy
 

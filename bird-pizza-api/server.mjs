@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
+import { createAnalytics } from './analytics.mjs';
 
 const db = new DatabaseSync('/data/progress.db');
 db.exec(`
@@ -32,10 +33,12 @@ const noteConsent = db.prepare(`
   WHERE consent.version <> excluded.version
 `);
 const deleteConsent = db.prepare('DELETE FROM consent WHERE player = ?');
+const analytics = createAnalytics(db);
 
 const sessions = new Map();
 // Keep in sync with TERMS_VERSION in bird-delivery/vk-games/legal.mjs.
-const termsVersion = '2026-11-17';
+const legacyTerms = '2026-11-17';
+const termsVersion = '2026-12-15';
 const sessionHours = 24;
 const maxSessions = 10000;
 const maxBody = 256 * 1024;
@@ -91,6 +94,8 @@ function expireSessions () {
   }
 }
 setInterval(expireSessions, 60000).unref();
+analytics.prune();
+setInterval(analytics.prune, 3600000).unref();
 
 async function readJSON (req) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new RequestError(415);
@@ -121,30 +126,45 @@ async function handle (req, res) {
   if (path === '/session' && req.method === 'POST') {
     const body = await readJSON(req);
     const player = verifyLaunch(body?.launch, configuration());
+    const version = body.version ?? legacyTerms;
     const consent = body.consent;
-    if (consent !== undefined && consent?.version !== termsVersion) throw new RequestError(400);
-    const accepted = readConsent.get(player)?.version === termsVersion;
+    if (![legacyTerms, termsVersion].includes(version) ||
+        (consent !== undefined && consent?.version !== version)) throw new RequestError(400);
+    const savedVersion = readConsent.get(player)?.version;
+    const accepted = savedVersion === version || (version === legacyTerms && savedVersion === termsVersion);
     if (!accepted && !consent) return reply(res, 200, { consentRequired: true });
     if (sessions.size >= maxSessions) expireSessions();
     if (sessions.size >= maxSessions) throw new RequestError(503);
     const token = randomBytes(32).toString('base64url');
     const row = readSave.get(player);
-    if (!accepted) noteConsent.run(player, termsVersion, Date.now());
-    sessions.set(token, { player, expiry: Date.now() + sessionHours * 3600000 });
+    const started = Date.now();
+    if (!accepted) noteConsent.run(player, version, started);
+    const play = version === termsVersion ? randomBytes(16).toString('hex') : undefined;
+    sessions.set(token, { player, started, play, expiry: started + sessionHours * 3600000 });
     return reply(res, 200, {
-      token, player, revision: row?.revision || 0, snapshot: row ? JSON.parse(row.snapshot) : {},
+      token, player, analytics: !!play, revision: row?.revision || 0, snapshot: row ? JSON.parse(row.snapshot) : {},
     });
   }
-  if (path !== '/progress' || !['PUT', 'DELETE'].includes(req.method)) throw new RequestError(404);
+  const analyticsRequest = path === '/analytics' && req.method === 'PUT';
+  const progressRequest = path === '/progress' && ['PUT', 'DELETE'].includes(req.method);
+  if (!analyticsRequest && !progressRequest) throw new RequestError(404);
 
   const token = (req.headers.authorization || '').match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   const session = sessions.get(token);
   if (!session || session.expiry <= Date.now()) throw new RequestError(401);
+  if (analyticsRequest) {
+    if (!session.play) throw new RequestError(403);
+    const snapshot = await readJSON(req);
+    if (sessions.get(token) !== session || session.expiry <= Date.now()) throw new RequestError(401);
+    if (!analytics.record(session, snapshot)) throw new RequestError(400);
+    return reply(res, 200, {});
+  }
   if (req.method === 'DELETE') {
     db.exec('BEGIN');
     try {
       deleteSave.run(session.player);
       deleteConsent.run(session.player);
+      analytics.remove(session.player);
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
