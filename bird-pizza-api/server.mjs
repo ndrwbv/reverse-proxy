@@ -36,9 +36,8 @@ const deleteConsent = db.prepare('DELETE FROM consent WHERE player = ?');
 const analytics = createAnalytics(db);
 
 const sessions = new Map();
-// Keep in sync with TERMS_VERSION in bird-delivery/vk-games/legal.mjs.
-const legacyTerms = '2026-11-17';
-const termsVersion = '2026-12-15';
+// Keep the newest version in sync with TERMS_VERSION in bird-delivery/vk-games/legal.mjs.
+const termsVersions = ['2026-11-17', '2026-12-15', '2026-12-16'];
 const sessionHours = 24;
 const maxSessions = 10000;
 const maxBody = 256 * 1024;
@@ -126,12 +125,11 @@ async function handle (req, res) {
   if (path === '/session' && req.method === 'POST') {
     const body = await readJSON(req);
     const player = verifyLaunch(body?.launch, configuration());
-    const version = body.version ?? legacyTerms;
+    const version = body.version ?? termsVersions[0];
     const consent = body.consent;
-    if (![legacyTerms, termsVersion].includes(version) ||
-        (consent !== undefined && consent?.version !== version)) throw new RequestError(400);
-    const savedVersion = readConsent.get(player)?.version;
-    const accepted = savedVersion === version || (version === legacyTerms && savedVersion === termsVersion);
+    const versionIndex = termsVersions.indexOf(version);
+    if (versionIndex < 0 || (consent !== undefined && consent?.version !== version)) throw new RequestError(400);
+    const accepted = termsVersions.indexOf(readConsent.get(player)?.version) >= versionIndex;
     if (!accepted && !consent) return reply(res, 200, { consentRequired: true });
     if (sessions.size >= maxSessions) expireSessions();
     if (sessions.size >= maxSessions) throw new RequestError(503);
@@ -139,10 +137,11 @@ async function handle (req, res) {
     const row = readSave.get(player);
     const started = Date.now();
     if (!accepted) noteConsent.run(player, version, started);
-    const play = version === termsVersion ? randomBytes(16).toString('hex') : undefined;
-    sessions.set(token, { player, started, play, expiry: started + sessionHours * 3600000 });
+    const play = versionIndex >= 1 ? randomBytes(16).toString('hex') : undefined;
+    const purchaseAnalytics = versionIndex >= 2;
+    sessions.set(token, { player, started, play, purchaseAnalytics, expiry: started + sessionHours * 3600000 });
     return reply(res, 200, {
-      token, player, analytics: !!play, revision: row?.revision || 0, snapshot: row ? JSON.parse(row.snapshot) : {},
+      token, player, analytics: !!play, purchaseAnalytics, revision: row?.revision || 0, snapshot: row ? JSON.parse(row.snapshot) : {},
     });
   }
   const analyticsRequest = path === '/analytics' && req.method === 'PUT';

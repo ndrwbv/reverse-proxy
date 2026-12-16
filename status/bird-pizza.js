@@ -63,6 +63,15 @@ function period (db, { after, before }) {
   return { ...activity, ...time };
 }
 
+function purchases (db, { after, before }) {
+  return db.prepare(`
+    SELECT COUNT(DISTINCT player) AS buyers, COUNT(*) AS total,
+           SUM(kind = 'car') AS cars, SUM(kind = 'upgrade') AS upgrades,
+           SUM(kind = 'paint') AS paint, SUM(kind = 'repair') AS repairs
+    FROM vk_purchase WHERE happened >= ? AND happened < ?
+  `).get(after, before);
+}
+
 function career (db, { after, before }) {
   return db.prepare(`
     WITH saves AS (
@@ -100,10 +109,11 @@ function renderBirdPizza (params) {
   const range = dateRange(params, Date.now());
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync('/bird-pizza/progress.db', { readOnly: true });
-  let activity, progress;
+  let activity, progress, spending;
   try {
     db.exec('BEGIN');
     activity = period(db, range);
+    spending = purchases(db, range);
     progress = career(db, range);
   } finally { db.close(); }
   const share = key => activity.players ? `${count(activity[key])} (${count(Math.round(100 * activity[key] / activity.players))}%)` : '—';
@@ -143,6 +153,14 @@ function renderBirdPizza (params) {
   <section><h2>Как далеко доходят</h2><table><thead><tr><th>Этап</th><th>За период</th></tr></thead><tbody>
   ${steps.map(([key, label]) => row(label, share(key))).join('')}
   </tbody></table><p class="foot">Здесь показана доля уникальных игроков за период. Этапы считаются по всем их запускам за этот период.</p></section>
+  <section><h2>Покупки за период</h2><table><tbody>
+  ${row('Игроки с покупками', count(spending.buyers))}
+  ${row('Всего покупок', count(spending.total))}
+  ${row('Машины', count(spending.cars))}
+  ${row('Улучшения брони и мотора', count(spending.upgrades))}
+  ${row('Покраски', count(spending.paint))}
+  ${row('Ремонты', count(spending.repairs))}
+  </tbody></table><p class="foot">Покупки за игровые рубли. Сбор начался в VK 0.40.</p></section>
   <section><h2>Текущий прогресс игроков за период</h2><table><tbody>
   ${row('Игроки с сохранением', count(progress.players))}
   ${row('С хотя бы одной доставкой', count(progress.delivered))}
