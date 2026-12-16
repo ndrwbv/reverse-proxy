@@ -66,6 +66,7 @@ function period (db, { after, before }) {
 function purchases (db, { after, before }) {
   return db.prepare(`
     SELECT COUNT(DISTINCT player) AS buyers, COUNT(*) AS total,
+           COUNT(DISTINCT player) FILTER (WHERE kind = 'car') AS car_buyers,
            SUM(kind = 'car') AS cars, SUM(kind = 'upgrade') AS upgrades,
            SUM(kind = 'paint') AS paint, SUM(kind = 'repair') AS repairs
     FROM vk_purchase WHERE happened >= ? AND happened < ?
@@ -154,9 +155,10 @@ function renderBirdPizza (params) {
   ${steps.map(([key, label]) => row(label, share(key))).join('')}
   </tbody></table><p class="foot">Здесь показана доля уникальных игроков за период. Этапы считаются по всем их запускам за этот период.</p></section>
   <section><h2>Покупки за период</h2><table><tbody>
-  ${row('Игроки с покупками', count(spending.buyers))}
+  ${row('Игроки, купившие машину', count(spending.car_buyers))}
+  ${row('Куплено машин', count(spending.cars))}
+  ${row('Игроки с любыми покупками', count(spending.buyers))}
   ${row('Всего покупок', count(spending.total))}
-  ${row('Машины', count(spending.cars))}
   ${row('Улучшения брони и мотора', count(spending.upgrades))}
   ${row('Покраски', count(spending.paint))}
   ${row('Ремонты', count(spending.repairs))}
