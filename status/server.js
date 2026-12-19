@@ -598,7 +598,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://status.local');
   const legacyLogs = url.pathname === '/server-status/logs/';
   const logsApi = url.pathname === '/server-status/api/logs';
-  const birdPizza = url.pathname === PREFIX + 'bird-pizza/';
+  const birdPizza = [PREFIX + 'bird-pizza/', PREFIX + 'bird-pizza/index.html'].includes(url.pathname);
   const birdPizzaInteraction = req.method === 'POST' && url.pathname === PREFIX + 'bird-pizza/interaction';
   const statusPage = req.method === 'GET' && (url.pathname === PREFIX || legacyLogs || logsApi || birdPizza);
   if (!statusPage && !birdPizzaInteraction) {

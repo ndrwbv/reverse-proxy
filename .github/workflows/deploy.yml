@@ -113,6 +113,7 @@ jobs:
           check https://slotik.tech/server-status/logs/ 401
           check https://slotik.tech/server-status/bird-pizza/ 401
           check https://severbus.ru/server-status/bird-pizza/ 401
+          check https://www.severbus.ru/server-status/bird-pizza/index.html 401
 
           if [ "$failed" -ne 0 ]; then
             echo "::error::Health check failed — see the failures above"
@@ -142,7 +143,7 @@ jobs:
             printf '%s' "$history_page" | grep -q 'Severbus — история HTTP-запросов'
             report="$(curl -fsS --max-time 20 -u "status:$password" https://slotik.tech/server-status/bird-pizza/)"
             printf '%s' "$report" | grep -q '<h1>Птица Пицца в VK</h1>'
-            backup_report="$(curl -fsS --max-time 20 -u "status:$password" https://severbus.ru/server-status/bird-pizza/)"
+            backup_report="$(curl -fsS --max-time 20 -u "status:$password" https://www.severbus.ru/server-status/bird-pizza/index.html)"
             printf '%s' "$backup_report" | grep -q '<h1>Птица Пицца в VK</h1>'
             unset password
             echo 'Authenticated server status page is available and lists the receipt bot'
