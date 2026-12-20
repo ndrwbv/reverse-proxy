@@ -111,9 +111,10 @@ jobs:
           check https://www.severbus.ru/ 301
           check https://slotik.tech/server-status/ 401
           check https://slotik.tech/server-status/logs/ 401
-          check https://slotik.tech/server-status/bird-pizza/ 401
-          check https://severbus.ru/server-status/bird-pizza/ 401
-          check https://www.severbus.ru/server-status/bird-pizza/index.html 401
+          check https://slotik.tech/server-status/bird-pizza/ 200
+          check https://www.slotik.tech/server-status/bird-pizza/index.html 200
+          check https://severbus.ru/server-status/bird-pizza/ 200
+          check https://www.severbus.ru/server-status/bird-pizza/index.html 200
 
           if [ "$failed" -ne 0 ]; then
             echo "::error::Health check failed — see the failures above"
@@ -145,6 +146,12 @@ jobs:
             printf '%s' "$report" | grep -q '<h1>Птица Пицца в VK</h1>'
             backup_report="$(curl -fsS --max-time 20 -u "status:$password" https://www.severbus.ru/server-status/bird-pizza/index.html)"
             printf '%s' "$backup_report" | grep -q '<h1>Птица Пицца в VK</h1>'
+            login_page="$(curl -fsS --max-time 20 https://www.slotik.tech/server-status/bird-pizza/index.html)"
+            printf '%s' "$login_page" | grep -q 'id="bird-pizza-login"'
+            if printf '%s' "$login_page" | grep -q 'Покупки за период'; then
+              echo 'ERROR: analytics report exposed without login'
+              exit 1
+            fi
             unset password
             echo 'Authenticated server status page is available and lists the receipt bot'
           STATUS_SCRIPT

@@ -4,7 +4,8 @@ const DAY_MS = 86_400_000;
 const TOMSK_OFFSET_MS = 7 * 3_600_000;
 const RETENTION_DAYS = 90;
 const DEFAULT_DAYS = 7;
-const INTERACTIONS = new Set(['from_open', 'to_open', 'from_select', 'to_select', 'apply_click']);
+const INTERACTIONS = new Set(['from_open', 'to_open', 'from_select', 'to_select', 'apply_click',
+  'login_username_click', 'login_password_click', 'login_submit_click']);
 const integer = new Intl.NumberFormat('ru-RU');
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 

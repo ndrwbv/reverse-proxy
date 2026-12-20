@@ -145,7 +145,7 @@ Workflow (`deploy.yml`) делает:
 репозитория и `VK_BIRD_APP_SECRET` в Actions Secrets. Следующий `deploy-bird-pizza.yml` установит их
 в `/opt/bird-pizza-private/vk-config` на сервере. Ключ не нужен для прямого предпросмотра на Slotik.
 API живёт под `/bird-pizza/api/`, сохранения находятся в отдельном томе `bird-pizza-progress`.
-[Аналитика VK](https://slotik.tech/server-status/bird-pizza/) и ее [резервный адрес на Severbus](https://www.severbus.ru/server-status/bird-pizza/index.html) открываются с логином `status`.
+[Аналитика VK](https://www.slotik.tech/server-status/bird-pizza/index.html) и ее [резервный адрес](https://www.severbus.ru/server-status/bird-pizza/index.html) используют форму входа с логином `status`. После входа браузер хранит защищенную cookie на срок до 7 дней.
 На странице только суммарные показатели. По умолчанию выбран период в 7 календарных дней по Томску, даты можно изменить. Время новых сеансов хранится 90 дней; удаление данных игры удаляет и сеансы этого аккаунта.
 
 ### Необходимые секреты GitHub

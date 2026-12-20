@@ -4,9 +4,11 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const { renderBirdPizza, recordBirdPizzaInteraction } = require('./bird-pizza.js');
+const { createBirdPizzaLogin, LOGIN_EVENTS, sameOrigin } = require('./bird-pizza-login.js');
 
 const PREFIX = '/server-status/';
 const PASSWORD_FILE = process.env.STATUS_PASSWORD_FILE || '/run/secrets/server-status-password';
+const birdPizzaLogin = createBirdPizzaLogin(() => fs.readFileSync(PASSWORD_FILE, 'utf8').trimEnd());
 const USERS_FILE = process.env.STATUS_USERS_FILE || '/app/users.json';
 const SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
 const PORT = Number(process.env.PORT || 8080);
@@ -59,12 +61,7 @@ function authorized(req, ownerOnly = false) {
   } catch {
     return false;
   }
-  if (username === 'status') {
-    const expected = fs.readFileSync(PASSWORD_FILE, 'utf8').trimEnd();
-    if (!expected) return false;
-    const hash = (text) => crypto.createHash('sha256').update(text).digest();
-    return crypto.timingSafeEqual(hash(supplied), hash(expected));
-  }
+  if (username === 'status') return birdPizzaLogin.matches(supplied);
   if (!ownerOnly && username === 'stepan') {
     const account = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')).stepan;
     const salt = Buffer.from(account.salt, 'hex');
@@ -601,11 +598,21 @@ const server = http.createServer(async (req, res) => {
   const birdPizza = [PREFIX + 'bird-pizza/', PREFIX + 'bird-pizza/index.html'].includes(url.pathname);
   const birdPizzaInteraction = req.method === 'POST' && url.pathname === PREFIX + 'bird-pizza/interaction';
   const statusPage = req.method === 'GET' && (url.pathname === PREFIX || legacyLogs || logsApi || birdPizza);
-  if (!statusPage && !birdPizzaInteraction) {
+  const login = birdPizza && req.method === 'POST';
+  if (!statusPage && !birdPizzaInteraction && !login) {
     return res.writeHead(404).end('Not found');
   }
   try {
-    if (!authorized(req, birdPizza || birdPizzaInteraction)) {
+    if (login) return await birdPizzaLogin.login(req, res, url);
+    if (birdPizzaInteraction && LOGIN_EVENTS.has(req.headers['x-report-event']) && sameOrigin(req)) {
+      recordBirdPizzaInteraction(req.headers['x-report-event']);
+      return res.writeHead(204).end();
+    }
+    const ownerOnly = birdPizza || birdPizzaInteraction;
+    if (!authorized(req, ownerOnly) && !(ownerOnly && birdPizzaLogin.hasSession(req))) {
+      if (birdPizza) {
+        return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(birdPizzaLogin.loginPage());
+      }
       res.setHeader('WWW-Authenticate', 'Basic realm="Server status", charset="UTF-8"');
       return res.writeHead(401).end('Требуется пароль');
     }
